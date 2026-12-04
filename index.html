@@ -1,0 +1,287 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>班级综测工作台</title>
+  <link rel="stylesheet" href="./style.css">
+  <script src="./browser-init.js" defer></script>
+  <script src="./scoring.js" defer></script>
+  <script src="./school-catalog.js" defer></script>
+  <script src="./intake.js" defer></script>
+  <script src="./class-intake.js" defer></script>
+  <script src="./proof-matching.js" defer></script>
+  <script src="./proof-resolution.js" defer></script>
+  <script src="./proof-links.js" defer></script>
+  <script src="./operations.js" defer></script>
+  <script src="./review.js" defer></script>
+  <script src="./app.js" defer></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i></span>
+        班级综测工作台
+      </div>
+      <a href="./assessment-workbench-windows.zip" download>下载 Windows 版（AI 预审）</a>
+    </div>
+  </header>
+
+  <main>
+    <div class="overview-heading">
+      <div><h1>班级总览</h1><p class="muted">记录和证明保存在当前浏览器，按需要导出 Excel。</p><p id="batch-name" class="muted" hidden></p></div>
+      <div class="overview-actions">
+        <button type="button" id="open-model-settings" hidden class="button secondary">预审设置</button>
+        <button type="button" id="open-rules" class="button secondary" disabled>计分口径</button>
+        <a id="export" class="button secondary" href="./api/export.xlsx" download hidden>导出当前范围</a>
+        <button type="button" id="open-intake" class="button secondary" disabled>批量导入</button>
+        <button type="button" id="add-student" class="button primary" disabled>添加同学</button>
+      </div>
+    </div>
+
+    <div id="scope-filters" class="scope-filters" role="group" aria-label="归档范围"></div>
+
+    <section id="summary" class="summary" aria-label="全班材料与审核统计"></section>
+
+    <section class="records-panel" aria-labelledby="records-title">
+      <div class="records-heading">
+        <div><h2 id="records-title">同学记录</h2><p id="result-count" class="muted"></p></div>
+        <div class="toolbar">
+          <input type="search" id="search" aria-label="搜索同学" placeholder="搜索姓名或学号">
+          <select id="filter" aria-label="筛选记录">
+            <option value="all">全部记录</option>
+            <option value="withProof">已附证明</option>
+            <option value="noProof">缺少证明</option>
+            <option value="pendingScore">有待核项目</option>
+            <option value="未提交">未提交</option>
+            <option value="待审核">待审核</option>
+            <option value="待补材料">待补材料</option>
+            <option value="已核对">已核对</option>
+          </select>
+        </div>
+      </div>
+      <div id="table-wrap" class="table-wrap" hidden>
+        <table class="records-table">
+          <thead><tr>
+            <th scope="col">姓名</th><th scope="col">思想品德（100）</th><th scope="col">文体素质（100）</th>
+            <th scope="col">劳动教育（100）</th><th scope="col">折算得分（30）</th>
+            <th scope="col">证明材料</th><th scope="col">审核状态</th><th scope="col">操作</th>
+          </tr></thead>
+          <tbody id="record-list"></tbody>
+        </table>
+      </div>
+      <div id="empty" class="empty-state" role="status"><p>正在读取本机记录…</p></div>
+    </section>
+    <p id="notice" class="notice" role="status"></p>
+  </main>
+
+  <dialog id="editor" aria-labelledby="editor-title">
+    <form id="record-form">
+      <header class="dialog-heading">
+        <h2 id="editor-title">添加同学</h2>
+        <button type="button" id="close-editor" class="icon-button" aria-label="关闭编辑窗口">×</button>
+      </header>
+      <div class="dialog-body">
+        <div class="identity-fields">
+          <label>姓名<input name="studentName" required maxlength="60" autocomplete="off" autofocus></label>
+          <label>学号<input name="studentNumber" required maxlength="40" autocomplete="off"></label>
+          <label>审核状态<select name="status">
+            <option>未提交</option><option>待审核</option><option>待补材料</option><option>已核对</option>
+          </select></label>
+        </div>
+        <div id="editor-scope" class="scope-fields" role="group" aria-label="档案归属"></div>
+        <div id="original-sheet" class="muted original-sheet" hidden></div>
+
+        <section class="editor-section" aria-labelledby="component-title">
+          <h3 id="component-title">申报与实际得分</h3>
+          <p class="muted item-guidance">按基本分和下方明细自动计算，单项最高 100 分。申报按申报分汇总，实际按核对分汇总。</p>
+          <div id="component-scores" class="component-scores"></div>
+          <div class="running-total">
+            <span>申报折算 <output id="weighted-claimed">—</output></span>
+            <span>实际得分 <output id="weighted-verified">—</output></span>
+          </div>
+        </section>
+
+        <section class="editor-section" aria-labelledby="item-title">
+          <div class="section-heading">
+            <h3 id="item-title">加分项目</h3>
+            <button type="button" id="add-item" class="button secondary compact">添加项目</button>
+          </div>
+          <div id="items"></div>
+          <p class="muted item-guidance">按规则上限填写核对分。留空表示待核，确认不加分填 0。扣分或基本分下调可单列一条，申报分填 0，核对分填负数。</p>
+          <div class="running-total">
+            <span>明细申报加分 <output id="total">0 分</output></span>
+            <span>明细核对净加分 <output id="review-total">—</output></span>
+          </div>
+          <ul id="category-scores" class="category-scores" aria-label="分类核对小计" hidden></ul>
+        </section>
+
+        <section class="editor-section" aria-labelledby="proof-title">
+          <div class="section-heading"><h3 id="proof-title">证明压缩包</h3></div>
+          <ul id="proof-list" class="proof-list"></ul>
+          <div id="drop-zone" class="drop-zone">
+            <button type="button" id="choose-files" class="button secondary compact">选择压缩包</button>
+            <span>也可拖到这里</span>
+            <input type="file" id="files" accept=".zip,.rar,.7z,.tar,.gz,.tgz" multiple hidden>
+          </div>
+        </section>
+
+        <label class="notes-label">审核备注<textarea name="notes" rows="2" maxlength="1500" placeholder="记录待补的材料或需要调整的分值"></textarea></label>
+      </div>
+      <footer class="dialog-footer">
+        <p id="form-message" role="status" aria-live="polite"></p>
+        <div class="dialog-actions">
+          <button type="button" id="delete-record" class="button danger" hidden>删除记录</button>
+          <div class="save-actions">
+            <button type="button" id="cancel" class="button secondary">取消</button>
+            <button type="submit" id="save" class="button primary">保存记录</button>
+          </div>
+        </div>
+      </footer>
+    </form>
+  </dialog>
+
+  <dialog id="agent-dialog" aria-labelledby="agent-title">
+    <form id="agent-form" class="dialog-form">
+      <header class="dialog-heading">
+        <h2 id="agent-title">AI 预审</h2>
+        <button type="button" id="close-agent" class="icon-button" aria-label="关闭 AI 预审">×</button>
+      </header>
+      <div class="dialog-body rules-body">
+        <p id="agent-student" class="muted"></p>
+        <p id="agent-destination" class="muted"></p>
+        <div class="agent-actions">
+          <button type="button" id="agent-batch" class="button primary" disabled>一键预审本同学</button>
+          <button type="button" id="stop-agent-batch" class="button secondary" hidden>完成当前项后停止</button>
+        </div>
+        <p id="agent-batch-status" class="muted" role="status"></p>
+        <ul id="agent-batch-results" class="agent-batch-results" aria-label="逐项预审结果"></ul>
+        <details id="agent-manual" class="policy-entry">
+          <summary>单项补审</summary>
+          <div class="agent-manual">
+            <label>申报项目<select id="agent-item"></select></label>
+            <div id="agent-result" class="agent-result" hidden></div>
+            <label>本项证明文件<input id="agent-proof" type="file" accept=".pdf,.jpg,.jpeg,.png,.webp" required></label>
+            <p id="agent-file-status" class="muted" role="status"></p>
+            <label>PDF 相关页码<input id="agent-pages" type="text" maxlength="48" placeholder="例如 2, 4，留空时读取整份（最多 8 页）"></label>
+            <button type="submit" id="submit-agent" class="button secondary" disabled>提交此项预审</button>
+          </div>
+        </details>
+        <details class="policy-entry">
+          <summary>什么条件可以预审，怎么判断</summary>
+          <p>原件支持 PDF、JPG、PNG 或 WebP，单份限 12 MB。长 PDF 一键预审默认抽查前 8 页，单项补审可指定页码。</p>
+          <p>启用 Codex 时需在命令行登录 ChatGPT，使用模型 API 时需保存服务地址、模型和密钥，并选用支持图片输入的模型。</p>
+          <p>预审核对校学字〔2026〕49号对应条款、证明和计分。证书、名单、截图可用于验证已有事实，缺少非关键字段时标记为部分支持。计分依据充分时显示参考分，存在关键缺项、矛盾或疑似重复时提示人工复核。</p>
+        </details>
+      </div>
+      <footer class="dialog-footer">
+        <p id="agent-message" role="status"></p>
+      </footer>
+    </form>
+  </dialog>
+
+  <dialog id="model-settings" aria-labelledby="model-title">
+    <form id="model-form" class="dialog-form">
+      <header class="dialog-heading">
+        <h2 id="model-title">预审设置</h2>
+        <button type="button" id="close-model-settings" class="icon-button" aria-label="关闭预审设置">×</button>
+      </header>
+      <div class="dialog-body rules-body">
+        <label>预审方式<select name="provider">
+          <option value="codex">Codex 命令行</option>
+          <option value="api">兼容 OpenAI 的模型 API</option>
+        </select></label>
+        <div id="model-fields" class="model-fields" hidden>
+          <label>API Base URL<input name="endpoint" type="url" maxlength="500" placeholder="https://服务商地址/v1" autocomplete="off"></label>
+          <label>模型名称<input name="model" maxlength="160" placeholder="填写支持图像输入的模型 ID" autocomplete="off"></label>
+          <label>API Key<input name="apiKey" type="password" maxlength="500" autocomplete="new-password"></label>
+          <label class="clear-model-key"><input name="clearKey" type="checkbox"> 清除已储存的 API Key</label>
+          <p id="model-key-state" class="muted"></p>
+        </div>
+        <p class="muted">API Key 由 Windows 当前用户加密保存。试连只发送测试文字。正式预审按所选模型服务的额度和计费规则运行。</p>
+      </div>
+      <footer class="dialog-footer">
+        <p id="model-message" role="status"></p>
+        <div class="dialog-actions">
+          <div class="save-actions">
+            <button type="button" id="test-model" class="button secondary" disabled>测试连接</button>
+            <button type="submit" id="save-model" class="button primary" disabled>保存设置</button>
+          </div>
+        </div>
+      </footer>
+    </form>
+  </dialog>
+
+  <dialog id="intake-dialog" aria-labelledby="intake-title">
+    <form id="intake-form" class="dialog-form">
+      <header class="dialog-heading">
+        <h2 id="intake-title">批量导入</h2>
+        <button type="button" id="close-intake" class="icon-button" aria-label="关闭批量导入">×</button>
+      </header>
+      <div class="dialog-body">
+        <div id="intake-scope" class="scope-fields" role="group" aria-label="导入归档范围"></div>
+        <label class="intake-file-label">班级总包（ZIP）
+          <input id="intake-class-zip" type="file" accept=".zip">
+        </label>
+        <p class="muted item-guidance">总包里可按学生分目录放置本人 XLSX、证明文件或单人证明包。</p>
+        <label class="intake-file-label">个人填报表与证明压缩包
+          <input id="intake-files" type="file" accept=".xlsx,.zip,.rar,.7z,.tar,.gz,.tgz" multiple>
+        </label>
+        <p class="muted item-guidance">同时选择个人 XLSX 和压缩包。可用姓名或自定义文件名，检查后可在预览里确认归属。</p>
+        <section id="intake-matches" hidden aria-labelledby="intake-matches-title">
+          <h3 id="intake-matches-title">证明包归属</h3>
+          <ul id="intake-match-list" class="intake-preview"></ul>
+        </section>
+        <section id="intake-score-repairs" hidden aria-labelledby="intake-score-title">
+          <h3 id="intake-score-title">补填自评分</h3>
+          <p class="muted item-guidance">请核对后填写。原始 Excel 会一并归档，补填记录在工作台明细中。</p>
+          <div id="intake-score-list"></div>
+        </section>
+        <ul id="intake-preview" class="intake-preview" hidden></ul>
+      </div>
+      <footer class="dialog-footer">
+        <p id="intake-message" role="status"></p>
+        <div class="dialog-actions">
+          <div class="save-actions">
+            <button id="preview-intake" type="submit" class="button secondary">检查文件</button>
+            <button id="commit-intake" type="button" class="button primary" disabled>归档可导入记录</button>
+          </div>
+        </div>
+      </footer>
+    </form>
+  </dialog>
+
+  <dialog id="rules" aria-labelledby="rules-title">
+    <form id="rules-form" class="dialog-form">
+      <header class="dialog-heading">
+        <h2 id="rules-title">计分口径</h2>
+        <button type="button" id="close-rules" class="icon-button" aria-label="关闭计分口径">×</button>
+      </header>
+      <div class="dialog-body rules-body">
+        <label>统计批次<input name="batch" maxlength="80" placeholder="例如 2026—2027 学年第一学期" autocomplete="off"></label>
+        <label>本批补充说明或学院细则<textarea name="rule" rows="2" maxlength="300" placeholder="填写本批适用的学院细则名称、日期或补充说明"></textarea></label>
+        <section class="rule-reference" aria-labelledby="reference-title">
+          <h3 id="reference-title"></h3>
+          <p id="reference-source"></p>
+          <div id="policy-overview"></div>
+        </section>
+        <section class="policy-lookup" aria-labelledby="lookup-title">
+          <h3 id="lookup-title">加分条款</h3>
+          <label>搜索条款<input type="search" id="policy-search" placeholder="条号、活动、角色或关键词" autocomplete="off"></label>
+          <div id="policy-catalog"></div>
+        </section>
+      </div>
+      <footer class="dialog-footer">
+        <p id="rules-message" role="status"></p>
+        <div class="dialog-actions">
+          <div class="save-actions">
+            <button type="button" id="cancel-rules" class="button secondary">取消</button>
+            <button type="submit" id="save-rules" class="button primary" disabled>保存口径</button>
+          </div>
+        </div>
+      </footer>
+    </form>
+  </dialog>
+</body>
+</html>
